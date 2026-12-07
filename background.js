@@ -104,7 +104,10 @@ chrome.webRequest.onResponseStarted.addListener(
   {
     urls: ['http://*/*', 'https://*/*'],
     types: ['media', 'xmlhttprequest', 'other', 'main_frame', 'sub_frame'],
-  }
+  },
+  // 关键：不传 'responseHeaders' 的话 details.responseHeaders 永远是 undefined，
+  // Content-Type 判断会全部失效（只能靠 URL 后缀认视频）
+  ['responseHeaders']
 );
 
 // ---------- Bilibili 后台兜底请求 ----------
@@ -225,7 +228,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
             const res = await fetch(url, {
               method: 'GET',
               headers: { Range: 'bytes=0-1' },
-              signal: AbortSignal.timeout(9000),
+              signal: AbortSignal.timeout(6000),
             });
             // 立即丢弃响应体，避免真的把整个视频下下来
             try {
@@ -278,7 +281,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           const cookie = await biliCookieHeader();
           if (cookie) headers.Cookie = cookie;
         }
-        const res = await fetch(msg.url, { headers });
+        // 加超时：某个接口卡住时不再让整次解析一直悬着（10s 必返回）
+        const res = await fetch(msg.url, { headers, signal: AbortSignal.timeout(10000) });
         const json = await res.json();
         try {
           sendResponse({ ok: true, data: json });

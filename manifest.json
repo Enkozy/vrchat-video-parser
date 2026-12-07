@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "default_locale": "en",
   "name": "__MSG_extName__",
-  "version": "2.3.2",
+  "version": "2.3.3",
   "author": "知音illya",
   "description": "__MSG_extDesc__",
   "icons": {

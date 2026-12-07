@@ -344,7 +344,7 @@
   // 等主世界把页面状态送过来（最多等 timeout 毫秒）
   async function waitState(timeout) {
     const t0 = Date.now();
-    const cap = timeout || 1000;
+    const cap = timeout || 400;
     while (!pageStateCache && Date.now() - t0 < cap) {
       await sleep(100);
     }
@@ -598,31 +598,44 @@
     let lastCode = 0;
     let lastMsg = '';
 
-    // 方案一：bilibili-parse 的 html5 接口（免 Referer，VRChat 首选）
+    // 方案一 + 方案二【并发】：html5（免 Referer，VRChat 首选）与普通接口同时发，
+    // 省掉一次串行往返；两者都失败时才走降级链/公共解析，避免正常情况多打接口。
+    const [h5First, pcFirst] = await Promise.all([
+      resolvePlayurlFull(mkH5(qn)),
+      resolvePlayurlFull(mkPc(qn)),
+    ]);
+
     let h5Data = null;
-    for (const q of qnChain) {
-      const r = await resolvePlayurlFull(mkH5(q));
-      lastCode = r.code;
-      lastMsg = r.msg;
-      if (r.data) {
-        h5Data = r.data;
-        added += await recordDurlSet(r.data, groupId, 'h5', meta);
-        break;
-      }
-      // -412 是 B 站风控，稍等一下再降级重试
-      if (r.code === -412) await sleep(900);
+    let pcData = null;
+    lastCode = h5First.code || pcFirst.code || 0;
+    lastMsg = h5First.msg || pcFirst.msg || '';
+
+    if (h5First.data) {
+      h5Data = h5First.data;
+      added += await recordDurlSet(h5First.data, groupId, 'h5', meta);
+    }
+    if (pcFirst.data) {
+      pcData = pcFirst.data;
+      added += await recordDurlSet(pcFirst.data, groupId, 'pc', meta);
     }
 
-    // 方案二：普通网页接口（多 CDN 节点 / 更高画质）
-    let pcData = null;
-    {
-      const r = await resolvePlayurlFull(mkPc(qn));
-      if (r.data) {
-        pcData = r.data;
-        added += await recordDurlSet(r.data, groupId, 'pc', meta);
-      } else if (!lastCode && r.code) {
-        lastCode = r.code;
-        lastMsg = r.msg;
+    // 两个接口都没拿到 → 降级链（720P / 480P）逐个重试
+    if (!h5Data && !pcData) {
+      for (const q of qnChain.slice(1)) {
+        const [h5r, pcr] = await Promise.all([
+          resolvePlayurlFull(mkH5(q)),
+          q === qnChain[1] ? resolvePlayurlFull(mkPc(q)) : Promise.resolve({ data: null }),
+        ]);
+        if (h5r.code === -412 || pcr.code === -412) await sleep(700); // 风控稍等
+        if (h5r.data) {
+          h5Data = h5r.data;
+          added += await recordDurlSet(h5r.data, groupId, 'h5', meta);
+        }
+        if (pcr.data) {
+          pcData = pcr.data;
+          added += await recordDurlSet(pcr.data, groupId, 'pc', meta);
+        }
+        if (h5Data || pcData) break;
       }
     }
 
@@ -712,7 +725,7 @@
     if (vm) {
       // 普通投稿（可能多 P）
       const id = vm[1];
-      await waitState(1000);
+      await waitState(400);
       const info = await getVideoInfo(id);
       const pages = (info && info.pages) || [];
       const cidState = cidFromState();
@@ -943,21 +956,34 @@
   // ---------- 运行调度 ----------
   let runTimer = null;
   let lastHref = location.href;
+  // 同一时刻只允许一次解析在飞：连点扫描不会叠加请求，也不会互相覆盖结果
+  let inflight = null;
+
+  function runOnce() {
+    if (inflight) return inflight;
+    inflight = (async () => {
+      try {
+        if (liveSite()) await liveParse();
+        else await bilibiliParse();
+      } catch (e) {
+        // ignore
+      } finally {
+        inflight = null;
+      }
+    })();
+    return inflight;
+  }
 
   function scheduleRun(immediate) {
     clearTimeout(runTimer);
     runTimer = setTimeout(async () => {
       try {
         scanDom();
-        if (liveSite()) {
-          await liveParse();
-        } else {
-          await bilibiliParse();
-        }
+        await runOnce();
       } catch (e) {
         // ignore
       }
-    }, immediate ? 400 : 1200);
+    }, immediate ? 250 : 900);
   }
 
   scheduleRun(true);
@@ -977,21 +1003,21 @@
 
     if (msg.type === 'SCAN') {
       if (!isTop) return;
+      // 先让弹窗立刻拿到回执（它改成轮询看结果），解析在后台继续跑
+      try {
+        sendResponse({ ok: true, href: location.href, started: true });
+      } catch (e) {
+        // ignore
+      }
       (async () => {
         try {
           scanDom();
-          if (liveSite()) await liveParse();
-          else await bilibiliParse();
-        } catch (e) {
-          // ignore
-        }
-        try {
-          sendResponse({ ok: true, href: location.href });
+          await runOnce();
         } catch (e) {
           // ignore
         }
       })();
-      return true;
+      return false;
     }
 
     // 解析指定分P（分P面板按钮）

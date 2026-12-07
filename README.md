@@ -4,7 +4,7 @@
 >
 > 作者 / 维护者：**知音illya**
 
-![version](https://img.shields.io/badge/version-2.3.2-blue)
+![version](https://img.shields.io/badge/version-2.3.3-blue)
 ![license](https://img.shields.io/badge/license-MIT-green)
 ![platform](https://img.shields.io/badge/platform-Edge%20111%2B-lightgrey)
 
@@ -66,7 +66,7 @@ git clone https://github.com/Enkozy/vrchat-video-parser.git
 
 ### 方式三：使用发布包
 
-直接下载：[VRChat-Video-Parser-v2.3.2.zip](https://github.com/Enkozy/vrchat-video-parser/releases/download/v2.3.2/VRChat-Video-Parser-v2.3.2.zip)
+直接下载：[VRChat-Video-Parser-v2.3.3.zip](https://github.com/Enkozy/vrchat-video-parser/releases/download/v2.3.3/VRChat-Video-Parser-v2.3.3.zip)
 （整合包含插件本体、一键合并工具与图文说明；也可以在 [Releases](../../releases) 页面查看全部版本）
 
 ## 🎮 使用方法

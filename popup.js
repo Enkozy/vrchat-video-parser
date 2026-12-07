@@ -446,7 +446,7 @@ function scheduleProbe() {
     })
     .map((v) => v.url)
     .filter((u, i, arr) => u && arr.indexOf(u) === i)
-    .slice(0, 8);
+    .slice(0, 12);
   if (!targets.length) return;
   clearTimeout(probeTimer);
   probeTimer = setTimeout(async () => {
@@ -461,7 +461,7 @@ function scheduleProbe() {
     } catch (e) {
       // ignore
     }
-  }, 350);
+  }, 150);
 }
 
 // ---------- 分组与渲染 ----------
@@ -1405,17 +1405,29 @@ async function scanPage() {
   btnScan.disabled = true;
   btnScan.innerHTML = '<span class="spinner"></span>扫描中…';
   try {
+    // content 现在会立刻回执、解析在后台继续；这里不等它，改为轮询结果
     await Promise.race([
       chrome.tabs.sendMessage(tabId, { type: 'SCAN' }).catch(() => null),
-      sleep(3000).then(() => null),
+      sleep(1200).then(() => null),
     ]);
   } catch (e) {
     // ignore
   }
-  await sleep(450);
-  await getVideos();
-  render();
-  await sleep(1200);
+  // 200ms 一轮、最多约 2.4s：一有结果就渲染，连续两轮无变化就收工
+  let lastLen = -1;
+  let stable = 0;
+  for (let i = 0; i < 12; i++) {
+    await sleep(200);
+    await getVideos();
+    if (videos.length !== lastLen) {
+      lastLen = videos.length;
+      stable = 0;
+      render();
+    } else if (lastLen > 0) {
+      stable += 1;
+      if (stable >= 2) break;
+    }
+  }
   await getVideos();
   render();
   scanning = false;
